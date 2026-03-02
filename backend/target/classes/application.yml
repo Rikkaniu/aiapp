@@ -1,0 +1,46 @@
+server:
+  port: 8080
+
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3306/aiapp?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: root
+    password: 123456        # ← 改成你的MySQL密码
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQLDialect
+        format_sql: true
+
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+
+# JWT配置
+jwt:
+  secret: aiapp-secret-key-must-be-at-least-256-bits-long-for-hs256-algorithm
+  expiration: 86400000
+
+# Ollama本地AI（对话功能使用）
+ollama:
+  base-url: http://localhost:11434
+  chat-model: qwen2.5:3b
+  timeout: 120000
+
+# 智谱AI绘画配置（CogView模型）
+zhipu:
+  api-key: c8787b91dd35482382a3b1b4b6eeb783.tzVpc52eZga3QZVu
+
+# 文件存储路径
+file:
+  upload-path: ./uploads/
+
+logging:
+  level:
+    com.example.aiapp: DEBUG
