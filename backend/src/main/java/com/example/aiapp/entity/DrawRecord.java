@@ -6,7 +6,6 @@ import java.time.LocalDateTime;
 
 /**
  * AI绘画记录实体
- * v2新增：favorite（收藏）字段
  */
 @Data
 @Entity
@@ -38,16 +37,11 @@ public class DrawRecord {
     @Column(length = 50)
     private String style = "realistic";
 
-    // ✅ 新增：是否收藏
-    @Column(nullable = false)
-    private Boolean favorite = false;
-
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
     @PrePersist
     public void prePersist() {
         this.createdAt = LocalDateTime.now();
-        if (this.favorite == null) this.favorite = false;
     }
 }

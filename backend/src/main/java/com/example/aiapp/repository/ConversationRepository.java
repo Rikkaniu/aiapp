@@ -7,5 +7,4 @@ import java.util.List;
 public interface ConversationRepository extends JpaRepository<Conversation, Long> {
     List<Conversation> findByUserIdOrderByUpdatedAtDesc(Long userId);
     void deleteByIdAndUserId(Long id, Long userId);
-    long countByUserId(Long userId);
 }
