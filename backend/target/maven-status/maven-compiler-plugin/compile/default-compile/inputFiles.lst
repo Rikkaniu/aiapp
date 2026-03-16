@@ -11,6 +11,8 @@ E:\aiapp\backend\src\main\java\com\example\aiapp\entity\DrawRecord.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\controller\StatsController.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\dto\RegisterRequest.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\service\DrawService.java
+E:\aiapp\backend\src\main\java\com\example\aiapp\config\AsyncConfig.java
+E:\aiapp\backend\src\main\java\com\example\aiapp\exception\BusinessException.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\service\OllamaService.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\service\UserService.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\AiAppApplication.java
@@ -27,6 +29,7 @@ E:\aiapp\backend\src\main\java\com\example\aiapp\controller\UserController.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\entity\User.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\entity\KnowledgeBase.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\repository\KnowledgeBaseRepository.java
+E:\aiapp\backend\src\main\java\com\example\aiapp\exception\GlobalExceptionHandler.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\repository\UserRepository.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\config\CorsConfig.java
 E:\aiapp\backend\src\main\java\com\example\aiapp\controller\DrawController.java

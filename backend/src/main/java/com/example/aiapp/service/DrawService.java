@@ -30,7 +30,7 @@ import java.util.UUID;
 
 /**
  * AI绘画服务 - 使用智谱AI CogView
- * v2新增：提示词AI优化、删除、收藏
+ * 提供：图片生成、提示词AI优化、删除、收藏
  */
 @Slf4j
 @Service
@@ -75,29 +75,22 @@ public class DrawService {
         return drawRecordRepository.save(record);
     }
 
-    // ========== ✅ AI优化提示词 ==========
+    // ========== AI优化提示词 ==========
 
-    /**
-     * 使用本地Ollama AI优化提示词
-     * 让AI把简单描述扩展为专业的绘画提示词
-     */
     public String optimizePrompt(String originalPrompt) {
-        String systemPrompt = """
-            你是一个专业的AI绘画提示词工程师。
-            请将用户输入的简单描述优化为详细、专业的绘画提示词。
-            要求：
-            1. 保留原始意图
-            2. 增加画面构图、光线、色彩、风格等细节描述
-            3. 用中文输出，控制在100字以内
-            4. 只输出优化后的提示词，不要任何解释
-            
-            用户输入：%s
-            """.formatted(originalPrompt);
+        String systemPrompt = "你是一个专业的AI绘画提示词工程师。\n" +
+                "请将用户输入的简单描述优化为详细、专业的绘画提示词。\n" +
+                "要求：\n" +
+                "1. 保留原始意图\n" +
+                "2. 增加画面构图、光线、色彩、风格等细节描述\n" +
+                "3. 用中文输出，控制在100字以内\n" +
+                "4. 只输出优化后的提示词，不要任何解释\n\n" +
+                "用户输入：" + originalPrompt;
 
         try {
             String result = ollamaService.simpleChat(systemPrompt);
             result = result.trim().replaceAll("^[\"']+|[\"']+$", "");
-            log.info("提示词优化: [{}] → [{}]", originalPrompt, result);
+            log.info("提示词优化: [{}] -> [{}]", originalPrompt, result);
             return result.isEmpty() ? originalPrompt : result;
         } catch (Exception e) {
             log.warn("提示词优化失败: {}", e.getMessage());
@@ -105,7 +98,7 @@ public class DrawService {
         }
     }
 
-    // ========== ✅ 删除绘画记录 ==========
+    // ========== 删除绘画记录 ==========
 
     public void deleteRecord(Long recordId, Long userId) {
         DrawRecord record = drawRecordRepository.findById(recordId)
@@ -125,7 +118,7 @@ public class DrawService {
         drawRecordRepository.deleteById(recordId);
     }
 
-    // ========== ✅ 收藏/取消收藏 ==========
+    // ========== 收藏/取消收藏 ==========
 
     public boolean toggleFavorite(Long recordId, Long userId) {
         DrawRecord record = drawRecordRepository.findById(recordId)
@@ -221,6 +214,7 @@ public class DrawService {
     }
 
     private String applyStyle(String prompt, String style) {
+        if (style == null) return prompt + "，高质量，精美，细节丰富";
         return switch (style) {
             case "anime"     -> prompt + "，动漫风格，色彩鲜艳，精美插画，吉卜力风格";
             case "artistic"  -> prompt + "，油画风格，大师之作，艺术感强，高度细腻";

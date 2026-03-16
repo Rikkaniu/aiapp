@@ -17,7 +17,7 @@ import java.util.Map;
  * GET    /api/kb                      获取知识库列表
  * POST   /api/kb                      创建知识库
  * DELETE /api/kb/{kbId}               删除知识库
- * POST   /api/kb/{kbId}/upload        上传文档
+ * POST   /api/kb/{kbId}/upload        上传文档（支持 txt / md / pdf）
  * GET    /api/kb/{kbId}/docs          获取文档列表
  */
 @RestController
@@ -27,17 +27,13 @@ public class KnowledgeController {
 
     private final KnowledgeService knowledgeService;
 
-    /**
-     * 获取用户所有知识库
-     */
+    /** 获取用户所有知识库 */
     @GetMapping
     public ApiResponse<List<KnowledgeBase>> list(@AuthenticationPrincipal User user) {
         return ApiResponse.success(knowledgeService.getUserKnowledgeBases(user.getId()));
     }
 
-    /**
-     * 创建知识库
-     */
+    /** 创建知识库 */
     @PostMapping
     public ApiResponse<KnowledgeBase> create(
             @AuthenticationPrincipal User user,
@@ -51,9 +47,7 @@ public class KnowledgeController {
         }
     }
 
-    /**
-     * 删除知识库
-     */
+    /** 删除知识库 */
     @DeleteMapping("/{kbId}")
     public ApiResponse<Void> delete(
             @AuthenticationPrincipal User user,
@@ -67,7 +61,8 @@ public class KnowledgeController {
     }
 
     /**
-     * 上传文档到知识库（支持txt/md文件）
+     * 上传文档到知识库
+     * ✅ Bug5修复：原来只允许.txt/.md，现在加入.pdf支持
      */
     @PostMapping("/{kbId}/upload")
     public ApiResponse<Map<String, Object>> upload(
@@ -75,10 +70,14 @@ public class KnowledgeController {
             @PathVariable Long kbId,
             @RequestParam("file") MultipartFile file) {
         try {
-            // 校验文件类型
             String filename = file.getOriginalFilename();
-            if (filename == null || (!filename.endsWith(".txt") && !filename.endsWith(".md"))) {
-                return ApiResponse.error(400, "目前只支持 .txt 和 .md 格式文件");
+            if (filename == null) {
+                return ApiResponse.error(400, "文件名为空");
+            }
+            String lower = filename.toLowerCase();
+            // ✅ 修复：增加 .pdf 支持
+            if (!lower.endsWith(".txt") && !lower.endsWith(".md") && !lower.endsWith(".pdf")) {
+                return ApiResponse.error(400, "目前只支持 .txt、.md 和 .pdf 格式文件");
             }
 
             int chunkCount = knowledgeService.uploadDocument(kbId, user.getId(), file);
@@ -89,9 +88,7 @@ public class KnowledgeController {
         }
     }
 
-    /**
-     * 获取知识库文档列表
-     */
+    /** 获取知识库文档列表 */
     @GetMapping("/{kbId}/docs")
     public ApiResponse<List<Map<String, Object>>> getDocs(
             @AuthenticationPrincipal User user,

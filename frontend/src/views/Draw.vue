@@ -1,392 +1,770 @@
 <template>
   <div class="draw-page">
-    <div class="draw-layout">
+    <!-- 左侧控制面板 -->
+    <aside class="ctrl-panel">
+      <div class="ctrl-header">
+        <h2 class="ctrl-title">
+          <span class="ctrl-title-icon">🎨</span>
+          AI 绘画
+        </h2>
+        <span class="ctrl-subtitle">智谱 CogView · 文生图</span>
+      </div>
 
-      <!-- 左侧控制面板 -->
-      <div class="control-panel">
-        <h2 class="panel-title">🎨 AI 绘画</h2>
-
-        <div class="control-section">
-          <label class="control-label">
-            提示词
-            <span class="tip">（支持中文）</span>
-          </label>
-          <el-input v-model="form.prompt" type="textarea" :rows="4"
-            placeholder="描述你想要的图片，例如：一只在樱花树下打盹的猫咪"
-            resize="none" />
-          <!-- ✅ AI优化提示词按钮 -->
-          <el-button size="small" :loading="optimizing" @click="optimizePrompt"
-                     class="optimize-btn" :disabled="!form.prompt.trim()">
-            ✨ AI优化提示词
-          </el-button>
-          <p v-if="optimizedHint" class="optimized-hint">{{ optimizedHint }}</p>
+      <div class="ctrl-body">
+        <!-- 提示词 -->
+        <div class="ctrl-section">
+          <div class="section-label">
+            <span>提示词描述</span>
+            <span class="label-tip">支持中文</span>
+          </div>
+          <el-input
+            v-model="form.prompt"
+            type="textarea"
+            :rows="4"
+            resize="none"
+            placeholder="描述你想要的图片，例如：一只在樱花树下打盹的猫咪，光影柔和，电影感"
+            class="prompt-input"
+          />
+          <button
+            class="optimize-btn"
+            :class="{ loading: optimizing }"
+            :disabled="!form.prompt.trim() || optimizing"
+            @click="optimizePrompt"
+          >
+            <span v-if="!optimizing">✨ AI 优化提示词</span>
+            <span v-else>⏳ 优化中...</span>
+          </button>
+          <div v-if="optimizedHint" class="optimized-toast">
+            <el-icon><Check /></el-icon>
+            <span>{{ optimizedHint }}</span>
+          </div>
         </div>
 
-        <div class="control-section">
-          <label class="control-label">画面风格</label>
+        <!-- 画面风格 -->
+        <div class="ctrl-section">
+          <div class="section-label">画面风格</div>
           <div class="style-grid">
-            <div v-for="s in styles" :key="s.value" class="style-item"
-                 :class="{ active: form.style === s.value }" @click="form.style = s.value">
+            <div
+              v-for="s in styles" :key="s.value"
+              class="style-chip"
+              :class="{ active: form.style === s.value }"
+              @click="form.style = s.value"
+            >
               <span class="style-emoji">{{ s.emoji }}</span>
-              <span class="style-name">{{ s.label }}</span>
+              <span>{{ s.label }}</span>
             </div>
           </div>
         </div>
 
-        <div class="control-section">
-          <label class="control-label">图片尺寸</label>
+        <!-- 图片尺寸 -->
+        <div class="ctrl-section">
+          <div class="section-label">图片尺寸</div>
           <div class="size-grid">
-            <div v-for="sz in sizes" :key="sz.value" class="size-item"
-                 :class="{ active: currentSize === sz.value }" @click="setSize(sz)">
-              {{ sz.label }}
+            <div
+              v-for="sz in sizes" :key="sz.value"
+              class="size-chip"
+              :class="{ active: currentSize === sz.value }"
+              @click="setSize(sz)"
+            >
+              <span class="size-label">{{ sz.label }}</span>
+              <span class="size-ratio">{{ sz.ratio }}</span>
             </div>
           </div>
         </div>
 
-        <el-button type="primary" :loading="generating" @click="generateImage"
-                   class="generate-btn" size="large">
-          <el-icon v-if="!generating"><MagicStick /></el-icon>
-          {{ generating ? 'AI生成中...' : '立即生成' }}
-        </el-button>
+        <!-- 生成按钮 -->
+        <button
+          class="generate-btn"
+          :class="{ loading: generating }"
+          :disabled="generating || !form.prompt.trim()"
+          @click="generateImage"
+        >
+          <span v-if="!generating" class="btn-inner">
+            <el-icon><MagicStick /></el-icon>
+            立即生成
+          </span>
+          <span v-else class="btn-inner">
+            <span class="btn-loader"></span>
+            AI 绘制中...
+          </span>
+        </button>
 
-        <div class="hint-box">
+        <div class="info-hint">
           <el-icon><InfoFilled /></el-icon>
-          <span>使用智谱AI CogView生成，约10~30秒出图</span>
+          <span>约 10~30 秒出图，请耐心等待</span>
         </div>
       </div>
+    </aside>
 
-      <!-- 右侧展示区 -->
-      <div class="image-area">
-        <div class="current-image-wrap">
-          <!-- 空状态 -->
-          <div v-if="!currentImage && !generating" class="image-placeholder">
-            <div style="font-size:56px;margin-bottom:12px">🖼️</div>
-            <p>在左侧输入提示词，点击生成</p>
+    <!-- 右侧展示区 -->
+    <main class="result-area">
+      <!-- 当前结果 -->
+      <div class="current-wrap">
+        <!-- 空态 -->
+        <div v-if="!currentImage && !generating" class="empty-canvas">
+          <div class="empty-canvas-deco">
+            <div class="deco-ring ring-1"></div>
+            <div class="deco-ring ring-2"></div>
+            <div class="deco-ring ring-3"></div>
+            <span class="empty-emoji">🖼️</span>
           </div>
+          <p class="empty-title">在左侧输入描述，点击生成</p>
+          <p class="empty-sub">支持中文描述，AI 将为你创作专属图像</p>
+        </div>
 
-          <!-- 生成中 -->
-          <div v-if="generating" class="image-loading">
-            <el-skeleton animated>
-              <template #template>
-                <el-skeleton-item variant="image" style="width:100%;height:360px;border-radius:10px" />
-              </template>
-            </el-skeleton>
-            <p class="loading-text">✨ AI正在绘制，请稍等...</p>
+        <!-- 生成中骨架 -->
+        <div v-if="generating" class="generating-state">
+          <el-skeleton animated>
+            <template #template>
+              <el-skeleton-item variant="image" style="width:100%;height:380px;border-radius:14px" />
+            </template>
+          </el-skeleton>
+          <div class="gen-progress">
+            <div class="progress-bar"><div class="progress-fill"></div></div>
+            <p class="gen-text">✨ AI 正在绘制，请稍等...</p>
           </div>
+        </div>
 
-          <!-- 结果 -->
-          <div v-if="currentImage && !generating" class="result-area">
-            <img :key="currentImage.imageUrl" :src="currentImage.imageUrl" class="result-img"
-                 :style="{ opacity: imgStatus === 'done' ? 1 : 0, transition: 'opacity 0.3s' }"
-                 @load="onImageLoad" @error="onImageError" />
-
-            <!-- loading遮罩 -->
-            <div v-if="imgStatus === 'loading'" class="img-mask">
+        <!-- 结果图 -->
+        <div v-if="currentImage && !generating" class="image-result">
+          <div class="image-frame" :class="imgStatus">
+            <img
+              :src="currentImage.imageUrl"
+              class="result-img"
+              :style="{ opacity: imgStatus === 'done' ? 1 : 0 }"
+              @load="onImageLoad"
+              @error="onImageError"
+              alt="AI生成图像"
+            />
+            <div v-if="imgStatus === 'loading'" class="img-overlay">
               <el-icon class="spin"><Loading /></el-icon>
-              <p>图片加载中...</p>
+              <span>图片加载中...</span>
             </div>
-            <!-- error遮罩 -->
-            <div v-if="imgStatus === 'error'" class="img-mask error-mask">
-              <div style="font-size:36px">😢</div>
+            <div v-if="imgStatus === 'error'" class="img-overlay error">
+              <span class="error-emoji">😢</span>
               <p>图片加载失败</p>
-              <el-button size="small" type="primary" @click="retryShow">重试</el-button>
+              <button class="retry-btn" @click="retryShow">重试</button>
             </div>
+          </div>
 
-            <!-- 操作按钮 -->
-            <div v-if="imgStatus === 'done'" class="image-actions">
-              <el-button size="small" type="primary" @click="downloadImage">⬇️ 下载</el-button>
-              <!-- ✅ 收藏 -->
-              <el-button size="small"
-                         :type="currentImage.favorite ? 'warning' : 'default'"
-                         @click="toggleFavorite(currentImage)">
-                {{ currentImage.favorite ? '⭐ 已收藏' : '☆ 收藏' }}
-              </el-button>
-              <!-- ✅ 删除 -->
-              <el-button size="small" type="danger" @click="deleteRecord(currentImage)">
-                🗑 删除
-              </el-button>
-            </div>
-            <p v-if="imgStatus === 'done'" class="prompt-show">{{ currentImage.prompt }}</p>
+          <!-- 操作栏 -->
+          <div v-if="imgStatus === 'done'" class="image-actions">
+            <button class="action-btn" @click="downloadImage">
+              <el-icon><Download /></el-icon> 下载
+            </button>
+            <button
+              class="action-btn"
+              :class="{ favored: currentImage.favorite }"
+              @click="toggleFavorite"
+            >
+              <el-icon><Star /></el-icon>
+              {{ currentImage.favorite ? '已收藏' : '收藏' }}
+            </button>
+            <button class="action-btn" @click="generateImage" :disabled="generating">
+              <el-icon><Refresh /></el-icon> 重新生成
+            </button>
           </div>
-        </div>
 
-        <!-- 历史记录 -->
-        <div v-if="history.length > 0" class="history-section">
-          <div class="history-header">
-            <h3 class="history-title">历史作品</h3>
-            <!-- ✅ 收藏筛选 -->
-            <el-switch v-model="onlyFavorite" size="small" active-text="只看收藏"
-                       @change="loadHistory" />
-          </div>
-          <div class="history-grid">
-            <div v-for="item in history" :key="item.id"
-                 class="history-item" @click="viewHistory(item)">
-              <img :src="item.imageUrl" loading="lazy" />
-              <!-- 收藏角标 -->
-              <span v-if="item.favorite" class="fav-badge">⭐</span>
-              <div class="history-overlay">
-                <p>{{ item.prompt }}</p>
-                <div class="history-btns" @click.stop>
-                  <el-icon @click="toggleFavorite(item)" class="overlay-btn">
-                    <Star />
-                  </el-icon>
-                  <el-icon @click="deleteRecord(item)" class="overlay-btn danger">
-                    <Delete />
-                  </el-icon>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div style="text-align:center;margin-top:12px">
-            <el-button v-if="hasMore" text @click="loadMoreHistory">加载更多</el-button>
+          <!-- 提示词显示 -->
+          <div class="prompt-tag" v-if="currentImage.prompt">
+            <span class="prompt-icon">📝</span>
+            <span class="prompt-text">{{ currentImage.prompt }}</span>
           </div>
         </div>
       </div>
 
-    </div>
+      <!-- 历史记录 -->
+      <div class="history-section" v-if="historyItems.length > 0">
+        <div class="history-header">
+          <span class="history-title">历史记录</span>
+          <div class="history-tabs">
+            <button class="tab-btn" :class="{ active: !showFavorite }" @click="loadHistory(false)">全部</button>
+            <button class="tab-btn" :class="{ active: showFavorite }" @click="loadHistory(true)">⭐ 收藏</button>
+          </div>
+        </div>
+        <div class="history-grid">
+          <div
+            v-for="item in historyItems"
+            :key="item.id"
+            class="history-card"
+            :class="{ active: currentImage?.id === item.id }"
+            @click="selectHistory(item)"
+          >
+            <img :src="item.imageUrl" :alt="item.prompt" loading="lazy" />
+            <div v-if="item.favorite" class="fav-badge">⭐</div>
+            <button class="del-btn" @click.stop="deleteHistory(item.id)">
+              <el-icon><Delete /></el-icon>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="hasMore" class="load-more">
+          <button class="load-more-btn" @click="loadMoreHistory" :disabled="historyLoading">
+            {{ historyLoading ? '加载中...' : '加载更多' }}
+          </button>
+        </div>
+      </div>
+    </main>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { MagicStick, InfoFilled, Loading, Delete, Star } from '@element-plus/icons-vue'
+import { ref, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { MagicStick, InfoFilled, Download, Star, Refresh, Delete, Loading, Check } from '@element-plus/icons-vue'
 import { drawApi } from '@/api'
 
-const form = reactive({ prompt: '', style: 'realistic', width: 512, height: 512 })
+const form = ref({ prompt: '', style: 'realistic', width: 1024, height: 1024 })
+const currentSize = ref('1:1')
 const generating = ref(false)
 const optimizing = ref(false)
 const optimizedHint = ref('')
 const currentImage = ref(null)
-const imgStatus = ref('idle')
-const history = ref([])
+const imgStatus = ref('loading') // loading | done | error
+const historyItems = ref([])
+const historyLoading = ref(false)
+const hasMore = ref(false)
+const showFavorite = ref(false)
 const historyPage = ref(0)
-const hasMore = ref(true)
-const currentSize = ref('512x512')
-const onlyFavorite = ref(false)
 
 const styles = [
-  { value: 'realistic', label: '写实', emoji: '📷' },
-  { value: 'anime',     label: '动漫', emoji: '🌸' },
-  { value: 'artistic',  label: '艺术', emoji: '🎭' },
-  { value: 'sketch',    label: '素描', emoji: '✏️' }
+  { value: 'realistic', label: '写实',   emoji: '📸' },
+  { value: 'anime',     label: '动漫',   emoji: '✨' },
+  { value: 'oil',       label: '油画',   emoji: '🖌️' },
+  { value: 'sketch',    label: '素描',   emoji: '✏️' },
+  { value: 'pixel',     label: '像素',   emoji: '🎮' },
+  { value: 'fantasy',   label: '奇幻',   emoji: '🌟' },
 ]
 
 const sizes = [
-  { value: '512x512',  label: '512×512',      w: 512,  h: 512  },
-  { value: '768x512',  label: '768×512 横版',  w: 768,  h: 512  },
-  { value: '512x768',  label: '512×768 竖版',  w: 512,  h: 768  },
-  { value: '1024x768', label: '1024×768 高清', w: 1024, h: 768  }
+  { value: '1:1',  label: '方形',  ratio: '1:1',  w: 1024, h: 1024 },
+  { value: '16:9', label: '横版',  ratio: '16:9', w: 1344, h: 768  },
+  { value: '9:16', label: '竖版',  ratio: '9:16', w: 768,  h: 1344 },
 ]
-
-function setSize(sz) { currentSize.value = sz.value; form.width = sz.w; form.height = sz.h }
 
 onMounted(() => loadHistory())
 
-// ===== ✅ AI优化提示词 =====
+function setSize(sz) {
+  currentSize.value = sz.value
+  form.value.width = sz.w
+  form.value.height = sz.h
+}
+
 async function optimizePrompt() {
-  if (!form.prompt.trim()) return
+  if (!form.value.prompt.trim()) return
   optimizing.value = true
   optimizedHint.value = ''
   try {
-    const res = await drawApi.optimize(form.prompt)
+    const res = await drawApi.optimize(form.value.prompt)
     if (res.code === 200) {
-      const old = form.prompt
-      form.prompt = res.data.optimized
-      optimizedHint.value = `已优化（原：${old.slice(0, 20)}...）`
-      ElMessage.success('提示词已优化')
+      form.value.prompt = res.data
+      optimizedHint.value = '提示词已优化！'
+      setTimeout(() => { optimizedHint.value = '' }, 3000)
     }
-  } catch (e) {
-    ElMessage.error('优化失败')
-  } finally {
-    optimizing.value = false
-  }
+  } catch { ElMessage.error('优化失败') }
+  finally { optimizing.value = false }
 }
 
-// ===== 生成图片 =====
 async function generateImage() {
-  if (!form.prompt.trim()) { ElMessage.warning('请输入提示词'); return }
+  if (!form.value.prompt.trim() || generating.value) return
   generating.value = true
   currentImage.value = null
-  imgStatus.value = 'idle'
   try {
-    const res = await drawApi.generate({ ...form })
+    const res = await drawApi.generate(form.value)
     if (res.code === 200) {
-      imgStatus.value = 'loading'
       currentImage.value = res.data
-      history.value.unshift(res.data)
-      ElMessage.success('图片已生成！')
-    } else {
-      ElMessage.error(res.message || '生成失败')
-    }
-  } catch (e) {
-    ElMessage.error('生成失败：' + e.message)
-  } finally {
-    generating.value = false
-  }
+      imgStatus.value = 'loading'
+      await loadHistory(showFavorite.value)
+    } else { ElMessage.error(res.message || '生成失败') }
+  } catch (e) { ElMessage.error('生成失败：' + e.message) }
+  finally { generating.value = false }
 }
 
-// ===== ✅ 收藏/取消收藏 =====
-async function toggleFavorite(item) {
-  try {
-    const res = await drawApi.toggleFavorite(item.id)
-    item.favorite = res.data.favorite
-    ElMessage.success(item.favorite ? '已收藏' : '已取消收藏')
-  } catch (e) {
-    ElMessage.error('操作失败')
-  }
-}
-
-// ===== ✅ 删除 =====
-async function deleteRecord(item) {
-  await ElMessageBox.confirm('确定删除这张图片吗？', '确认删除', { type: 'warning' })
-  try {
-    await drawApi.delete(item.id)
-    history.value = history.value.filter(h => h.id !== item.id)
-    if (currentImage.value?.id === item.id) currentImage.value = null
-    ElMessage.success('已删除')
-  } catch (e) {
-    ElMessage.error('删除失败')
-  }
-}
-
-function onImageLoad()  { imgStatus.value = 'done'; ElMessage.success('🎉 图片加载成功！') }
+function onImageLoad()  { imgStatus.value = 'done'  }
 function onImageError() { imgStatus.value = 'error' }
-
-function retryShow() {
-  if (!currentImage.value) return
-  const url = currentImage.value.imageUrl
-  imgStatus.value = 'loading'
-  currentImage.value = null
-  setTimeout(() => { currentImage.value = { imageUrl: url + '?t=' + Date.now(), prompt: '' } }, 50)
+function retryShow()    {
+  if (currentImage.value) {
+    imgStatus.value = 'loading'
+    const url = currentImage.value.imageUrl
+    currentImage.value = null
+    nextTick(() => { currentImage.value = { ...currentImage.value, imageUrl: url + '?t=' + Date.now() } })
+  }
 }
 
-function downloadImage() {
+async function downloadImage() {
+  if (!currentImage.value) return
   const a = document.createElement('a')
   a.href = currentImage.value.imageUrl
-  a.target = '_blank'
   a.download = `ai-draw-${Date.now()}.png`
   a.click()
 }
 
-function viewHistory(item) { currentImage.value = item; imgStatus.value = 'loading' }
-
-async function loadHistory(reset = true) {
-  if (reset) { historyPage.value = 0; history.value = [] }
-  try {
-    const res = await drawApi.history(historyPage.value, 12, onlyFavorite.value)
-    const items = res.data?.content || []
-    history.value = [...history.value, ...items]
-    hasMore.value = !res.data?.last
-  } catch (e) { /* 忽略 */ }
+async function toggleFavorite() {
+  if (!currentImage.value) return
+  const res = await drawApi.toggleFavorite(currentImage.value.id)
+  if (res.code === 200) {
+    currentImage.value.favorite = !currentImage.value.favorite
+    const h = historyItems.value.find(i => i.id === currentImage.value.id)
+    if (h) h.favorite = currentImage.value.favorite
+  }
 }
 
-async function loadMoreHistory() { historyPage.value++; await loadHistory(false) }
+async function loadHistory(fav = false) {
+  showFavorite.value = fav
+  historyPage.value = 0
+  historyLoading.value = true
+  try {
+    const res = await drawApi.history(0, 12, fav)
+    if (res.code === 200) {
+      historyItems.value = res.data?.content || []
+      hasMore.value = !res.data?.last
+    }
+  } finally { historyLoading.value = false }
+}
+
+async function loadMoreHistory() {
+  historyPage.value++
+  historyLoading.value = true
+  try {
+    const res = await drawApi.history(historyPage.value, 12, showFavorite.value)
+    if (res.code === 200) {
+      historyItems.value.push(...(res.data?.content || []))
+      hasMore.value = !res.data?.last
+    }
+  } finally { historyLoading.value = false }
+}
+
+function selectHistory(item) {
+  currentImage.value = item
+  imgStatus.value = 'loading'
+}
+
+async function deleteHistory(id) {
+  await drawApi.delete(id)
+  historyItems.value = historyItems.value.filter(i => i.id !== id)
+  if (currentImage.value?.id === id) { currentImage.value = null }
+  ElMessage.success('已删除')
+}
+</script>
+
+<script>
+import { nextTick } from 'vue'
 </script>
 
 <style scoped>
-.draw-page { flex: 1; overflow: hidden; display: flex; }
-.draw-layout { display: flex; width: 100%; height: 100%; overflow: hidden; }
+.draw-page { flex: 1; display: flex; overflow: hidden; }
 
-/* 控制面板 */
-.control-panel {
-  width: 300px; background: white; padding: 24px;
-  overflow-y: auto; border-right: 1px solid #f0f0f0; flex-shrink: 0;
+/* ==================== 控制面板 ==================== */
+.ctrl-panel {
+  width: 280px;
+  flex-shrink: 0;
+  background: var(--bg-card);
+  border-right: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
-.panel-title { font-size: 18px; font-weight: 700; margin-bottom: 20px; color: #1a1a2e; }
-.control-section { margin-bottom: 20px; }
-.control-label { display: block; font-size: 13px; font-weight: 600; color: #555; margin-bottom: 8px; }
-.tip { color: #aaa; font-weight: 400; }
 
-/* 优化按钮 */
+.ctrl-header {
+  padding: 18px 18px 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.ctrl-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.ctrl-title-icon { font-size: 18px; }
+
+.ctrl-subtitle {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ctrl-body { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 16px; }
+
+.ctrl-section { display: flex; flex-direction: column; gap: 8px; }
+
+.section-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.label-tip {
+  font-size: 11px;
+  color: var(--text-placeholder);
+  font-weight: 400;
+}
+
+.prompt-input :deep(.el-textarea__inner) {
+  font-size: 13px !important;
+  line-height: 1.6 !important;
+  min-height: 80px !important;
+}
+
 .optimize-btn {
-  margin-top: 8px; width: 100%; background: linear-gradient(135deg,#f093fb,#f5576c);
-  border: none; color: white;
+  width: 100%;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px dashed var(--color-primary);
+  background: var(--color-primary-bg);
+  color: var(--color-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-fast);
 }
-.optimize-btn:hover { opacity: 0.9; }
-.optimized-hint { font-size: 11px; color: #888; margin-top: 4px; }
+.optimize-btn:hover:not(:disabled) { background: var(--color-primary); color: white; box-shadow: var(--shadow-primary); }
+.optimize-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.optimize-btn.loading { opacity: 0.7; }
 
-.style-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.style-item {
-  border: 2px solid #f0f0f0; border-radius: 10px; padding: 10px;
-  text-align: center; cursor: pointer; transition: all 0.2s;
+.optimized-toast {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: rgba(6,200,168,0.08);
+  border: 1px solid rgba(6,200,168,0.2);
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--color-accent);
+  animation: fadeIn 0.2s ease;
 }
-.style-item:hover { border-color: #667eea; }
-.style-item.active { border-color: #667eea; background: #f0f0ff; }
-.style-emoji { display: block; font-size: 20px; margin-bottom: 4px; }
-.style-name { font-size: 12px; color: #555; }
 
-.size-grid { display: flex; flex-direction: column; gap: 6px; }
-.size-item {
-  border: 2px solid #f0f0f0; border-radius: 8px; padding: 8px 12px;
-  font-size: 13px; cursor: pointer; text-align: center; transition: all 0.2s;
+/* 风格选择 */
+.style-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.style-chip {
+  padding: 7px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  text-align: center;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
 }
-.size-item:hover { border-color: #667eea; }
-.size-item.active { border-color: #667eea; background: #f0f0ff; color: #667eea; font-weight: 600; }
+.style-emoji { font-size: 18px; }
+.style-chip:hover { border-color: var(--color-primary); color: var(--color-primary); }
+.style-chip.active { border-color: var(--color-primary); background: var(--color-primary-bg); color: var(--color-primary); font-weight: 600; }
 
+/* 尺寸选择 */
+.size-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.size-chip {
+  padding: 9px 6px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  text-align: center;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.size-label { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+.size-ratio { font-size: 10px; color: var(--text-muted); font-family: var(--font-mono); }
+.size-chip:hover { border-color: var(--color-primary); }
+.size-chip.active { border-color: var(--color-primary); background: var(--color-primary-bg); }
+.size-chip.active .size-label { color: var(--color-primary); }
+
+/* 生成按钮 */
 .generate-btn {
-  width: 100%; height: 48px; font-size: 16px; border-radius: 10px;
-  margin-bottom: 12px; background: linear-gradient(135deg,#667eea,#764ba2); border: none;
+  width: 100%;
+  height: 44px;
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(135deg, var(--color-primary), var(--color-primary-dark));
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+  box-shadow: 0 4px 16px var(--color-primary-glow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
-.hint-box {
-  display: flex; align-items: flex-start; gap: 6px; padding: 10px;
-  background: #f0f9ff; border-radius: 8px; font-size: 12px; color: #666; line-height: 1.5;
-}
+.generate-btn:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 24px var(--color-primary-glow); }
+.generate-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+.generate-btn.loading { background: linear-gradient(135deg, #4b5cc4, #2e3a99); }
 
-/* 图片区 */
-.image-area { flex: 1; padding: 24px; overflow-y: auto; background: #f0f2f5; }
-.current-image-wrap {
-  background: white; border-radius: 12px; min-height: 320px;
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden; margin-bottom: 24px; position: relative;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+.btn-inner { display: flex; align-items: center; gap: 7px; }
+.btn-loader {
+  width: 16px; height: 16px;
+  border: 2px solid rgba(255,255,255,0.4);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
 }
-.image-placeholder { text-align: center; color: #bbb; padding: 60px; }
-.image-loading { text-align: center; padding: 20px; width: 100%; }
-.loading-text { color: #888; font-size: 14px; margin-top: 16px; }
-
-.result-area { position: relative; width: 100%; min-height: 200px; }
-.result-img { display: block; max-width: 100%; max-height: 520px; margin: 0 auto; border-radius: 8px; }
-
-.img-mask {
-  position: absolute; inset: 0; background: rgba(255,255,255,0.95);
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; border-radius: 8px; z-index: 10; font-size: 14px; color: #666;
-}
-.error-mask { background: rgba(255,248,248,0.97); }
-.spin { font-size: 32px; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-.image-actions { display: flex; gap: 8px; justify-content: center; padding: 12px; }
-.prompt-show {
-  text-align: center; font-size: 12px; color: #aaa;
-  padding: 0 16px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.info-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-subtle);
+  border-radius: 7px;
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
-/* 历史记录 */
-.history-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-.history-title { font-size: 15px; font-weight: 600; color: #555; }
-.history-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px,1fr)); gap: 10px; margin-bottom: 12px; }
-.history-item {
-  aspect-ratio: 1; border-radius: 8px; overflow: hidden; cursor: pointer; position: relative;
-  background: #f0f0f0; box-shadow: 0 2px 6px rgba(0,0,0,0.08); transition: transform 0.2s;
+/* ==================== 结果区 ==================== */
+.result-area {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+  background: var(--bg-page);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
 }
-.history-item:hover { transform: scale(1.03); }
-.history-item img { width: 100%; height: 100%; object-fit: cover; }
 
-/* 收藏角标 */
-.fav-badge { position: absolute; top: 6px; right: 6px; font-size: 16px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.3)); }
+.current-wrap { min-height: 200px; }
 
-.history-overlay {
-  position: absolute; inset: 0; background: rgba(0,0,0,0.65);
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end;
-  padding: 8px; opacity: 0; transition: opacity 0.2s;
+/* 空态 */
+.empty-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  padding: 40px;
 }
-.history-item:hover .history-overlay { opacity: 1; }
-.history-overlay p { color: white; font-size: 11px; line-height: 1.4; overflow: hidden;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; margin-bottom: 4px; }
-.history-btns { display: flex; gap: 6px; align-self: flex-end; }
-.overlay-btn { color: white; font-size: 16px; padding: 4px; background: rgba(255,255,255,0.2); border-radius: 4px; cursor: pointer; }
-.overlay-btn:hover { background: rgba(255,255,255,0.4); }
-.overlay-btn.danger:hover { background: rgba(245,108,108,0.6); }
+
+.empty-canvas-deco {
+  position: relative;
+  width: 100px; height: 100px;
+  display: flex; align-items: center; justify-content: center;
+  margin-bottom: 20px;
+}
+
+.deco-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid var(--border-color);
+  animation: pulse-ring 3s ease-in-out infinite;
+}
+.ring-1 { width: 60px; height: 60px; }
+.ring-2 { width: 80px; height: 80px; animation-delay: 0.5s; opacity: 0.6; }
+.ring-3 { width: 100px; height: 100px; animation-delay: 1s; opacity: 0.3; }
+.empty-emoji { font-size: 40px; position: relative; z-index: 1; }
+
+@keyframes pulse-ring {
+  0%, 100% { transform: scale(1); opacity: var(--opacity, 1); }
+  50% { transform: scale(1.05); opacity: calc(var(--opacity, 1) * 0.7); }
+}
+
+.empty-title { font-size: 15px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+.empty-sub { font-size: 13px; color: var(--text-muted); }
+
+/* 生成中 */
+.generating-state { display: flex; flex-direction: column; gap: 12px; }
+
+.gen-progress { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.progress-bar {
+  width: 200px; height: 3px;
+  background: var(--border-color);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-primary), var(--color-accent));
+  border-radius: 2px;
+  animation: progress 20s linear forwards;
+}
+@keyframes progress { from { width: 0; } to { width: 90%; } }
+.gen-text { font-size: 13px; color: var(--text-muted); }
+
+/* 结果图 */
+.image-result { display: flex; flex-direction: column; gap: 12px; }
+
+.image-frame {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--border-color);
+  box-shadow: var(--shadow-md);
+  transition: box-shadow var(--transition-normal);
+}
+.image-frame.done:hover { box-shadow: var(--shadow-lg); }
+
+.result-img {
+  display: block;
+  width: 100%;
+  max-height: 500px;
+  object-fit: contain;
+  transition: opacity 0.4s ease;
+}
+
+.img-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: rgba(255,255,255,0.9);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.img-overlay.error { background: rgba(255,240,240,0.95); color: #e74c3c; }
+.error-emoji { font-size: 32px; }
+
+.spin { animation: spin 1s linear infinite; font-size: 22px; color: var(--color-primary); }
+
+.retry-btn {
+  padding: 6px 16px;
+  border-radius: 6px;
+  border: none;
+  background: var(--color-primary);
+  color: white;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* 操作栏 */
+.image-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.action-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  font-weight: 500;
+}
+.action-btn:hover { border-color: var(--color-primary); color: var(--color-primary); background: var(--color-primary-bg); }
+.action-btn.favored { border-color: #f59e0b; color: #f59e0b; background: rgba(245,158,11,0.08); }
+.action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 提示词展示 */
+.prompt-tag {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 10px 12px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.prompt-icon { flex-shrink: 0; }
+.prompt-text { flex: 1; line-height: 1.5; }
+
+/* ==================== 历史记录 ==================== */
+.history-section {
+  border-top: 1px solid var(--border-color);
+  padding-top: 16px;
+}
+
+.history-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.history-title { font-size: 13.5px; font-weight: 600; color: var(--text-primary); }
+
+.history-tabs { display: flex; gap: 4px; }
+
+.tab-btn {
+  padding: 4px 12px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-color);
+  background: transparent;
+  font-size: 12px;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.tab-btn.active { background: var(--color-primary); border-color: var(--color-primary); color: white; }
+.tab-btn:hover:not(.active) { border-color: var(--color-primary); color: var(--color-primary); }
+
+.history-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.history-card {
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  aspect-ratio: 1;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: all var(--transition-fast);
+}
+.history-card img {
+  width: 100%; height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform var(--transition-normal);
+}
+.history-card:hover { border-color: var(--color-primary); }
+.history-card:hover img { transform: scale(1.05); }
+.history-card.active { border-color: var(--color-primary); box-shadow: 0 0 0 2px var(--color-primary-glow); }
+
+.fav-badge {
+  position: absolute;
+  top: 4px; right: 4px;
+  font-size: 13px;
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));
+}
+
+.del-btn {
+  position: absolute;
+  bottom: 4px; right: 4px;
+  width: 22px; height: 22px;
+  border-radius: 5px;
+  border: none;
+  background: rgba(0,0,0,0.6);
+  color: white;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+.history-card:hover .del-btn { opacity: 1; }
+
+.load-more { text-align: center; margin-top: 12px; }
+.load-more-btn {
+  padding: 7px 24px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border-color);
+  background: transparent;
+  font-size: 13px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+.load-more-btn:hover { border-color: var(--color-primary); color: var(--color-primary); }
 </style>

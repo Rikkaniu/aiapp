@@ -10,6 +10,7 @@ com\example\aiapp\service\ChatService.class
 com\example\aiapp\repository\KnowledgeDocRepository.class
 com\example\aiapp\config\CorsConfig.class
 com\example\aiapp\service\DrawService.class
+com\example\aiapp\exception\GlobalExceptionHandler.class
 com\example\aiapp\controller\AuthController.class
 com\example\aiapp\service\UserService.class
 com\example\aiapp\util\JwtUtil.class
@@ -18,6 +19,7 @@ com\example\aiapp\repository\ConversationRepository.class
 com\example\aiapp\repository\UserRepository.class
 com\example\aiapp\entity\KnowledgeDoc.class
 com\example\aiapp\AiAppApplication.class
+com\example\aiapp\exception\BusinessException.class
 com\example\aiapp\dto\RegisterRequest.class
 com\example\aiapp\entity\KnowledgeBase.class
 com\example\aiapp\service\OllamaService.class
@@ -28,6 +30,7 @@ com\example\aiapp\config\SecurityConfig.class
 com\example\aiapp\controller\UserController.class
 com\example\aiapp\dto\ApiResponse.class
 com\example\aiapp\dto\DrawRequest.class
+com\example\aiapp\config\AsyncConfig.class
 com\example\aiapp\controller\StatsController.class
 com\example\aiapp\dto\ChatRequest.class
 com\example\aiapp\filter\JwtAuthFilter.class

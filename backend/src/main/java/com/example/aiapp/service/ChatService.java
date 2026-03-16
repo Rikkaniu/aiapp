@@ -3,14 +3,14 @@ package com.example.aiapp.service;
 import com.example.aiapp.dto.ChatRequest;
 import com.example.aiapp.entity.Conversation;
 import com.example.aiapp.entity.Message;
+import com.example.aiapp.exception.BusinessException;
 import com.example.aiapp.repository.ConversationRepository;
 import com.example.aiapp.repository.MessageRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,21 +27,38 @@ import java.time.Duration;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
- * 对话服务
- * v2新增：流式输出（SSE打字机效果）、导出为HTML
+ * 对话服务（优化版）
+ *
+ * <p>主要改动：
+ * <ol>
+ *   <li>使用 {@code BusinessException} 替代 RuntimeException，错误码更明确</li>
+ *   <li>流式线程池由 {@code AsyncConfig#sseExecutor} 注入，避免无限建线程</li>
+ *   <li>历史消息条数改为可配置常量</li>
+ *   <li>SSE 错误事件携带标准 JSON，前端可统一处理</li>
+ * </ol>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChatService {
 
+    private static final int MAX_HISTORY = 20;
+
     private final ConversationRepository conversationRepository;
-    private final MessageRepository messageRepository;
-    private final OllamaService ollamaService;
-    private final KnowledgeService knowledgeService;
+    private final MessageRepository      messageRepository;
+    private final OllamaService          ollamaService;
+    private final KnowledgeService       knowledgeService;
+    private final ObjectMapper           objectMapper = new ObjectMapper();
+
+    /** 注入有界线程池，替换原来的 Executors.newCachedThreadPool() */
+    @Qualifier("sseExecutor")
+    private final ExecutorService sseExecutor;
+
+    private final HttpClient httpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(30))
+            .build();
 
     @Value("${ollama.base-url}")
     private String ollamaBaseUrl;
@@ -49,18 +66,14 @@ public class ChatService {
     @Value("${ollama.chat-model}")
     private String chatModel;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
-    private final ExecutorService executor = Executors.newCachedThreadPool();
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(30)).build();
-
-    // ========== 普通发送（完整回复） ==========
+    // ===================================================================
+    //  普通模式（完整回复）
+    // ===================================================================
 
     @Transactional
     public Map<String, Object> sendMessage(Long userId, ChatRequest request) {
         Conversation conversation = getOrCreateConversation(userId, request);
-
-        Message userMsg = saveMessage(conversation.getId(), "user", request.getMessage());
+        saveMessage(conversation.getId(), "user", request.getMessage());
 
         List<Map<String, String>> messages = buildMessages(conversation.getId(), request);
         String aiReply = ollamaService.chat(messages);
@@ -75,35 +88,34 @@ public class ChatService {
         return result;
     }
 
-    // ========== ✅ 流式发送（SSE打字机效果） ==========
+    // ===================================================================
+    //  流式模式（SSE 打字机）
+    // ===================================================================
 
     public void sendMessageStream(Long userId, ChatRequest request, SseEmitter emitter) {
-        executor.submit(() -> {
+        sseExecutor.submit(() -> {
             try {
-                // 1. 获取/创建会话
                 Conversation conversation = getOrCreateConversation(userId, request);
                 saveMessage(conversation.getId(), "user", request.getMessage());
 
-                // 先把conversationId发给前端
-                Map<String, Object> meta = new HashMap<>();
-                meta.put("type", "meta");
-                meta.put("conversationId", conversation.getId());
-                meta.put("title", conversation.getTitle());
-                emitter.send(SseEmitter.event().name("meta").data(objectMapper.writeValueAsString(meta)));
+                // 发送会话元信息
+                Map<String, Object> meta = Map.of(
+                        "type",           "meta",
+                        "conversationId", conversation.getId(),
+                        "title",          conversation.getTitle()
+                );
+                emitter.send(SseEmitter.event()
+                        .name("meta")
+                        .data(objectMapper.writeValueAsString(meta)));
 
-                // 2. 构建请求体（stream=true）
+                // 构建请求体
                 List<Map<String, String>> messages = buildMessages(conversation.getId(), request);
-                ObjectNode reqBody = objectMapper.createObjectNode();
-                reqBody.put("model", chatModel);
-                reqBody.put("stream", true);
-                ArrayNode msgsNode = reqBody.putArray("messages");
-                for (Map<String, String> msg : messages) {
-                    ObjectNode m = msgsNode.addObject();
-                    m.put("role", msg.get("role"));
-                    m.put("content", msg.get("content"));
-                }
+                Map<String, Object> reqBody = Map.of(
+                        "model",    chatModel,
+                        "messages", messages,
+                        "stream",   true
+                );
 
-                // 3. 流式请求Ollama
                 HttpRequest httpRequest = HttpRequest.newBuilder()
                         .uri(URI.create(ollamaBaseUrl + "/api/chat"))
                         .header("Content-Type", "application/json")
@@ -123,54 +135,52 @@ public class ChatService {
                     while ((line = reader.readLine()) != null) {
                         if (line.isBlank()) continue;
                         try {
-                            JsonNode node = objectMapper.readTree(line);
-                            String token = node.path("message").path("content").asText();
-                            boolean done = node.path("done").asBoolean(false);
+                            JsonNode node  = objectMapper.readTree(line);
+                            String   token = node.path("message").path("content").asText();
+                            boolean  done  = node.path("done").asBoolean(false);
 
                             if (!token.isEmpty()) {
                                 fullReply.append(token);
-                                // 逐token发送给前端
                                 Map<String, String> tokenData = Map.of("type", "token", "content", token);
                                 emitter.send(SseEmitter.event()
                                         .name("token")
                                         .data(objectMapper.writeValueAsString(tokenData)));
                             }
-
                             if (done) break;
-                        } catch (Exception e) {
-                            // 忽略单行解析错误
-                        }
+                        } catch (Exception ignored) { /* 忽略单行解析错误 */ }
                     }
                 }
 
-                // 4. 保存完整回复到数据库
+                // 持久化完整回复
                 String reply = fullReply.toString();
                 if (!reply.isBlank()) {
                     saveMessage(conversation.getId(), "assistant", reply);
                     conversationRepository.save(conversation);
                 }
 
-                // 5. 发送结束信号
                 emitter.send(SseEmitter.event().name("done").data("{\"type\":\"done\"}"));
                 emitter.complete();
 
             } catch (Exception e) {
-                log.error("流式输出失败: {}", e.getMessage());
+                log.error("SSE 流式输出异常: {}", e.getMessage(), e);
                 try {
-                    emitter.send(SseEmitter.event().name("error")
-                            .data("{\"type\":\"error\",\"message\":\"" + e.getMessage() + "\"}"));
-                    emitter.complete();
+                    String errJson = objectMapper.writeValueAsString(
+                            Map.of("type", "error", "message", e.getMessage()));
+                    emitter.send(SseEmitter.event().name("error").data(errJson));
+                    emitter.completeWithError(e);
                 } catch (Exception ignored) {}
             }
         });
     }
 
-    // ========== ✅ 导出对话为HTML ==========
+    // ===================================================================
+    //  导出为 HTML
+    // ===================================================================
 
     public String exportConversationAsHtml(Long conversationId, Long userId) {
         Conversation conv = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> new RuntimeException("会话不存在"));
-        if (!conv.getUserId().equals(userId)) throw new RuntimeException("无权访问");
+                .orElseThrow(() -> BusinessException.notFound("会话"));
+        if (!conv.getUserId().equals(userId)) throw BusinessException.forbidden();
 
         List<Message> messages = messageRepository
                 .findByConversationIdOrderByCreatedAtAsc(conversationId);
@@ -181,20 +191,21 @@ public class ChatService {
             <html lang="zh-CN">
             <head>
             <meta charset="UTF-8">
-            <title>对话记录 - %s</title>
+            <title>%s - 对话记录</title>
             <style>
-              body { font-family: 'Microsoft YaHei', Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 24px; color: #333; }
-              h1 { font-size: 20px; border-bottom: 2px solid #667eea; padding-bottom: 10px; color: #1a1a2e; }
-              .meta { color: #999; font-size: 13px; margin-bottom: 24px; }
-              .message { margin-bottom: 16px; display: flex; gap: 12px; }
-              .avatar { width: 36px; height: 36px; border-radius: 50%; display:flex; align-items:center; justify-content:center; font-weight:bold; font-size:13px; flex-shrink:0; }
-              .user .avatar { background: #667eea; color: white; }
-              .assistant .avatar { background: #f093fb; color: white; }
-              .bubble { padding: 10px 14px; border-radius: 10px; max-width: 90%%; line-height: 1.7; font-size: 14px; }
-              .user .bubble { background: #f0f0ff; }
-              .assistant .bubble { background: #f9f9f9; border: 1px solid #eee; }
-              .time { font-size: 11px; color: #bbb; margin-top: 4px; }
-              @media print { body { padding: 0; } }
+              body{font-family:'Microsoft YaHei',Arial,sans-serif;max-width:800px;margin:0 auto;padding:28px;color:#333}
+              h1{font-size:20px;border-bottom:2px solid #5b6cf9;padding-bottom:10px;color:#1a1d2e}
+              .meta{color:#9199b8;font-size:13px;margin-bottom:24px}
+              .message{margin-bottom:16px;display:flex;gap:12px}
+              .message.user{flex-direction:row-reverse}
+              .avatar{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:bold;font-size:13px;flex-shrink:0}
+              .user .avatar{background:linear-gradient(135deg,#5b6cf9,#3d4fd9);color:#fff}
+              .assistant .avatar{background:linear-gradient(135deg,#06c8a8,#4facfe);color:#fff}
+              .bubble{padding:10px 14px;border-radius:10px;max-width:88%;line-height:1.75;font-size:14px}
+              .user .bubble{background:#eef0ff}
+              .assistant .bubble{background:#f8f9fd;border:1px solid #e6e9f4}
+              .time{font-size:11px;color:#c2c8e4;margin-top:4px}
+              @media print{body{padding:0}}
             </style>
             </head>
             <body>
@@ -207,10 +218,10 @@ public class ChatService {
         ));
 
         for (Message msg : messages) {
-            String role = msg.getRole();
-            String avatarText = "user".equals(role) ? "我" : "AI";
-            String content = escapeHtml(msg.getContent()).replace("\n", "<br>");
-            String time = msg.getCreatedAt() != null
+            String role      = msg.getRole();
+            String avatar    = "user".equals(role) ? "我" : "AI";
+            String content   = escapeHtml(msg.getContent()).replace("\n", "<br>");
+            String time      = msg.getCreatedAt() != null
                     ? msg.getCreatedAt().format(DateTimeFormatter.ofPattern("HH:mm:ss")) : "";
 
             html.append("""
@@ -221,29 +232,50 @@ public class ChatService {
                     <div class="time">%s</div>
                   </div>
                 </div>
-                """.formatted(role, avatarText, content, time));
+                """.formatted(role, avatar, content, time));
         }
 
-        html.append("""
-            <script>window.onload = function(){ window.print(); }</script>
-            </body></html>
-            """);
-
+        html.append("</body></html>");
         return html.toString();
     }
 
-    // ========== 私有辅助方法 ==========
+    // ===================================================================
+    //  查询 / 删除
+    // ===================================================================
+
+    public List<Conversation> getConversations(Long userId) {
+        return conversationRepository.findByUserIdOrderByUpdatedAtDesc(userId);
+    }
+
+    public List<Message> getMessages(Long conversationId, Long userId) {
+        Conversation conv = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> BusinessException.notFound("会话"));
+        if (!conv.getUserId().equals(userId)) throw BusinessException.forbidden();
+        return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
+    }
+
+    @Transactional
+    public void deleteConversation(Long conversationId, Long userId) {
+        Conversation conv = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> BusinessException.notFound("会话"));
+        if (!conv.getUserId().equals(userId)) throw BusinessException.forbidden();
+        messageRepository.deleteByConversationId(conversationId);
+        conversationRepository.deleteById(conversationId);
+    }
+
+    // ===================================================================
+    //  私有辅助方法
+    // ===================================================================
 
     private Conversation getOrCreateConversation(Long userId, ChatRequest request) {
         if (request.getConversationId() != null) {
             return conversationRepository.findById(request.getConversationId())
-                    .orElseThrow(() -> new RuntimeException("会话不存在"));
+                    .orElseThrow(() -> BusinessException.notFound("会话"));
         }
         Conversation conv = new Conversation();
         conv.setUserId(userId);
-        String title = request.getMessage().length() > 20
-                ? request.getMessage().substring(0, 20) + "..."
-                : request.getMessage();
+        String msg   = request.getMessage();
+        String title = msg.length() > 20 ? msg.substring(0, 20) + "…" : msg;
         conv.setTitle(title);
         return conversationRepository.save(conv);
     }
@@ -264,14 +296,16 @@ public class ChatService {
         if (request.isUseKnowledgeBase() && request.getKbId() != null) {
             String context = knowledgeService.retrieveContext(request.getKbId(), request.getMessage());
             if (!context.isEmpty()) {
-                systemPrompt += "\n\n参考以下资料回答：\n---\n" + context + "\n---";
+                systemPrompt += "\n\n请基于以下参考资料回答，不要引用超出资料范围的内容：\n---\n"
+                        + context + "\n---";
             }
         }
         messages.add(Map.of("role", "system", "content", systemPrompt));
 
-        // 历史消息（最近20条）
-        List<Message> history = messageRepository.findByConversationIdOrderByCreatedAtAsc(convId);
-        int start = Math.max(0, history.size() - 20);
+        // 历史消息（最近 MAX_HISTORY 条）
+        List<Message> history = messageRepository
+                .findByConversationIdOrderByCreatedAtAsc(convId);
+        int start = Math.max(0, history.size() - MAX_HISTORY);
         for (int i = start; i < history.size(); i++) {
             Message m = history.get(i);
             messages.add(Map.of("role", m.getRole(), "content", m.getContent()));
@@ -279,28 +313,10 @@ public class ChatService {
         return messages;
     }
 
-    public List<Conversation> getConversations(Long userId) {
-        return conversationRepository.findByUserIdOrderByUpdatedAtDesc(userId);
-    }
-
-    public List<Message> getMessages(Long conversationId, Long userId) {
-        Conversation conv = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> new RuntimeException("会话不存在"));
-        if (!conv.getUserId().equals(userId)) throw new RuntimeException("无权访问");
-        return messageRepository.findByConversationIdOrderByCreatedAtAsc(conversationId);
-    }
-
-    @Transactional
-    public void deleteConversation(Long conversationId, Long userId) {
-        Conversation conv = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> new RuntimeException("会话不存在"));
-        if (!conv.getUserId().equals(userId)) throw new RuntimeException("无权删除");
-        messageRepository.deleteByConversationId(conversationId);
-        conversationRepository.deleteById(conversationId);
-    }
-
     private String escapeHtml(String text) {
         if (text == null) return "";
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+        return text.replace("&", "&amp;")
+                   .replace("<", "&lt;")
+                   .replace(">", "&gt;");
     }
 }

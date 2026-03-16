@@ -7,4 +7,6 @@ import java.util.List;
 public interface ConversationRepository extends JpaRepository<Conversation, Long> {
     List<Conversation> findByUserIdOrderByUpdatedAtDesc(Long userId);
     void deleteByIdAndUserId(Long id, Long userId);
+    // ✅ Bug2修复：StatsController需要此方法
+    long countByUserId(Long userId);
 }
